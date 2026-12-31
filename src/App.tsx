@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { Layers3 } from 'lucide-react';
 import type { ProjectMeta, ToolId, HistoryEntry } from './types';
+import { MIN_DPI, DEFAULT_DPI, pxToMm } from './types';
 import { Toolbar } from './components/Toolbar';
 import { DrawingWorkspace } from './components/DrawingWorkspace';
 import { jsPDF } from 'jspdf';
@@ -8,12 +9,14 @@ import { jsPDF } from 'jspdf';
 const defaultMeta = (): ProjectMeta => ({
   version: '0.3.0',
   name: 'Untitled MangaForge Project',
-  width: 1200,
-  height: 900,
+  // A4 at 300 DPI
+  width: 2480,
+  height: 3508,
+  dpi: 300,
   layers: [{ id: 'layer_1', name: 'Artwork', visible: true, locked: false, opacity: 1, order: 0 }],
   activeLayerId: 'layer_1',
   tool: 'select',
-  viewport: { zoom: 1, panX: 0, panY: 0 },
+  viewport: { zoom: 0.25, panX: 0, panY: 0 },
 });
 
 export default function App() {
@@ -72,10 +75,7 @@ export default function App() {
   };
 
   const setTool = (tool: ToolId) => setMeta((m) => ({ ...m, tool }));
-
-  const onDelete = () => {
-    capture('Delete');
-  };
+  const onDelete = () => { capture('Delete'); };
 
   const download = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -114,7 +114,7 @@ export default function App() {
     ctx.drawImage(vector, 0, 0);
     if (brush) ctx.drawImage(brush, 0, 0);
     out.toBlob((blob) => {
-      if (blob) download(blob, 'mangaforge.png');
+      if (blob) download(blob, `mangaforge-${meta.width}x${meta.height}-${meta.dpi}dpi.png`);
     }, 'image/png');
   };
 
@@ -131,13 +131,16 @@ export default function App() {
     ctx.drawImage(vector, 0, 0);
     if (brush) ctx.drawImage(brush, 0, 0);
     const img = out.toDataURL('image/png');
+    // Physical page size in mm from px @ dpi
+    const wMm = (meta.width / meta.dpi) * 25.4;
+    const hMm = (meta.height / meta.dpi) * 25.4;
     const pdf = new jsPDF({
       orientation: meta.width >= meta.height ? 'landscape' : 'portrait',
-      unit: 'px',
-      format: [meta.width, meta.height],
+      unit: 'mm',
+      format: [wMm, hMm],
     });
-    pdf.addImage(img, 'PNG', 0, 0, meta.width, meta.height);
-    pdf.save('mangaforge.pdf');
+    pdf.addImage(img, 'PNG', 0, 0, wMm, hMm);
+    pdf.save(`mangaforge-${meta.width}x${meta.height}-${meta.dpi}dpi.pdf`);
   };
 
   const onImport = (file: File) => {
@@ -145,7 +148,9 @@ export default function App() {
     reader.onload = () => {
       try {
         const data = JSON.parse(String(reader.result)) as ProjectMeta & { paperJSON?: object };
-        setMeta({ ...defaultMeta(), ...data, paperJSON: undefined });
+        const merged = { ...defaultMeta(), ...data, paperJSON: undefined };
+        if (!merged.dpi || merged.dpi < MIN_DPI) merged.dpi = MIN_DPI;
+        setMeta(merged);
         if (data.paperJSON) (window as any).__mfImportJSON?.(data.paperJSON);
         if (data.brushLayerDataURL) setBrushDataURL(data.brushLayerDataURL);
         capture('Import');
@@ -221,12 +226,13 @@ export default function App() {
           <div className="panel">
             <div className="panel-head"><strong>Tools</strong></div>
             <p className="hint">
-              Pen / Pencil / Shapes use <b>Paper.js</b>. Brush uses a separate <b>Canvas 2D</b> layer for pressure-style strokes. Anime tools drop editable construction paths.
+              Pen / Pencil / Shapes use <b>Paper.js</b>. Brush uses Canvas 2D. Anime tools place editable guides. Artboard is user-sized at ≥300 DPI for generate/print.
             </p>
           </div>
         </aside>
 
         <DrawingWorkspace
+          key={`${meta.width}x${meta.height}x${meta.dpi}`}
           meta={meta}
           tool={meta.tool}
           onMetaChange={(patch) => setMeta((m) => ({ ...m, ...patch }))}
@@ -245,15 +251,66 @@ export default function App() {
                 onChange={(e) => setMeta((m) => ({ ...m, name: e.target.value }))}
               />
             </label>
+            <div className="dims-grid">
+              <label className="field">
+                Width (px)
+                <input
+                  type="number"
+                  min={64}
+                  max={12000}
+                  value={meta.width}
+                  onChange={(e) => {
+                    const width = Math.max(64, Math.min(12000, Number(e.target.value) || 64));
+                    setMeta((m) => ({ ...m, width }));
+                  }}
+                />
+              </label>
+              <label className="field">
+                Height (px)
+                <input
+                  type="number"
+                  min={64}
+                  max={12000}
+                  value={meta.height}
+                  onChange={(e) => {
+                    const height = Math.max(64, Math.min(12000, Number(e.target.value) || 64));
+                    setMeta((m) => ({ ...m, height }));
+                  }}
+                />
+              </label>
+            </div>
+            <label className="field">
+              DPI <span className="field-hint">min {MIN_DPI} for generate / print</span>
+              <input
+                type="number"
+                min={MIN_DPI}
+                max={600}
+                step={1}
+                value={meta.dpi}
+                onChange={(e) => {
+                  const dpi = Math.max(MIN_DPI, Math.min(600, Number(e.target.value) || MIN_DPI));
+                  setMeta((m) => ({ ...m, dpi }));
+                }}
+              />
+            </label>
+            <div className="presets">
+              <button type="button" className="preset-btn" onClick={() => setMeta((m) => ({ ...m, width: 2480, height: 3508, dpi: 300 }))}>A4 @ 300</button>
+              <button type="button" className="preset-btn" onClick={() => setMeta((m) => ({ ...m, width: 3508, height: 4961, dpi: 300 }))}>A3 @ 300</button>
+              <button type="button" className="preset-btn" onClick={() => setMeta((m) => ({ ...m, width: 1800, height: 2700, dpi: 300 }))}>Manga page</button>
+            </div>
             <div className="meta-row">
-              <span>{meta.width} × {meta.height}</span>
+              <span>{meta.width} × {meta.height}px · {meta.dpi} DPI</span>
+              <span>~{pxToMm(meta.width, meta.dpi).toFixed(0)}×{pxToMm(meta.height, meta.dpi).toFixed(0)} mm</span>
+            </div>
+            <div className="meta-row">
               <span>v{meta.version}</span>
+              <span className="dpi-badge">Generate ≥ {MIN_DPI} DPI</span>
             </div>
           </div>
           <div className="panel">
             <div className="panel-head"><strong>Honest status</strong></div>
             <p className="hint">
-              Hybrid professional anime editor. Vector core is Paper.js on canvas (exports to SVG). Raster brush is pure Canvas 2D. PixiJS is reserved for future GPU effects and timeline playback.
+              Hybrid professional anime editor. Custom artboard size and ≥300 DPI for generate/export. PixiJS and AI structured-geometry pipeline are next phases.
             </p>
           </div>
         </aside>
@@ -261,7 +318,7 @@ export default function App() {
 
       <footer>
         <span>MANGAFORGE STUDIO · v0.3 HYBRID VECTOR EDITOR</span>
-        <span>Paper.js geometry · Canvas 2D brush · SVG / PNG / PDF export</span>
+        <span>{meta.width}×{meta.height}px @ {meta.dpi} DPI · SVG / PNG / PDF</span>
       </footer>
     </div>
   );
