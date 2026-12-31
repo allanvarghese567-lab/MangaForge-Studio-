@@ -15,6 +15,18 @@ Browser-based **hybrid professional anime editor**: full vector tools plus dedic
 | Project storage | **JSON + SVG** | Implemented |
 | Export | **SVG, PNG, PDF** | Implemented |
 
+## Artboard & DPI
+
+- User-editable **width** and **height** in pixels (64–12000).
+- **DPI** defaults to **300** and cannot go below **300** (print / generate minimum).
+- Presets: **A4 @ 300**, **A3 @ 300**, **Manga page @ 300**.
+- Print size is shown in mm: `px ÷ DPI × 25.4`.
+- PNG / PDF / JSON exports use the current pixel size; JSON stores `dpi` for print workflows.
+- PDF page size is set from physical mm derived from px + DPI.
+- Changing size remounts the Paper.js + brush canvases to the new resolution.
+
+Default artboard: **2480 × 3508 px @ 300 DPI** (approx. A4).
+
 ## Run
 
 ```bash
@@ -34,20 +46,19 @@ Requires Node.js 20+.
 
 ## Export
 
-- **JSON** — full project (Paper.js JSON + brush raster data URL + meta)
+- **JSON** — full project (Paper.js JSON + brush raster + width/height/dpi meta)
 - **SVG** — vector layer via Paper.js `exportSVG`
-- **PNG** — composite of vector canvas + brush canvas
-- **PDF** — same composite via jsPDF
+- **PNG** — composite at artboard pixel size (`…-{w}x{h}-{dpi}dpi.png`)
+- **PDF** — same composite, page size in mm from DPI
 
 ## Architecture notes
 
 1. **Paper.js** owns vector geometry (paths, Bézier, groups, hit-test, simplify).
 2. **Canvas 2D** owns the raster brush layer so ink/pressure strokes stay separate from editable vectors.
 3. **SVG** is the interchange and export format for vectors.
-4. **PixiJS** is reserved for future GPU effects, timeline playback and high-performance frame preview — not required for the editor core.
-
-Build the vector + brush engine first; connect AI generation later so the model returns structured editable geometry instead of flat bitmaps.
+4. **PixiJS** is reserved for future GPU effects, timeline playback and high-performance frame preview.
+5. **AI pipeline** (structured drawing instructions → editable geometry) is not wired yet; artboard size + ≥300 DPI is the target for future generate.
 
 ## Honest scope
 
-This is a working hybrid drawing workspace prototype. It is not a finished SaaS: no backend, auth, cloud sync, live multiplayer, or AI provider wiring yet. PixiJS and advanced pressure tablet APIs remain next-phase work.
+Working hybrid drawing workspace prototype — not a finished SaaS. No backend, auth, cloud sync, or AI provider yet.
