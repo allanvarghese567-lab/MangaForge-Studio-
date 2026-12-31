@@ -33,8 +33,15 @@ export type Viewport = {
 export type ProjectMeta = {
   version: string;
   name: string;
+  /** Artboard width in pixels (at the chosen DPI) */
   width: number;
+  /** Artboard height in pixels (at the chosen DPI) */
   height: number;
+  /**
+   * Output / generation DPI. Minimum 300 for print-ready work.
+   * Pixel size = physical inches × DPI when using print units.
+   */
+  dpi: number;
   layers: LayerInfo[];
   activeLayerId: string;
   tool: ToolId;
@@ -49,3 +56,16 @@ export type HistoryEntry = {
   brushDataURL: string | null;
   label: string;
 };
+
+/** Convert mm → pixels at a given DPI */
+export function mmToPx(mm: number, dpi: number): number {
+  return Math.round((mm / 25.4) * dpi);
+}
+
+/** Convert pixels → mm at a given DPI */
+export function pxToMm(px: number, dpi: number): number {
+  return (px / dpi) * 25.4;
+}
+
+export const MIN_DPI = 300;
+export const DEFAULT_DPI = 300;
