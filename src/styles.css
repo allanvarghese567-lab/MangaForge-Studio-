@@ -134,6 +134,41 @@ body { margin: 0; background: #0c100e; }
 }
 .meta-row { display: flex; justify-content: space-between; margin-top: 10px; font: 500 10px 'DM Mono'; color: var(--muted); }
 
+.dims-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.field-hint {
+  font-weight: 400;
+  color: #6a8070;
+  font-size: 9px;
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.preset-btn {
+  border: 1px solid var(--border);
+  background: #18231c;
+  color: #b7c8ba;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: 500 10px 'DM Mono';
+  cursor: pointer;
+}
+.preset-btn:hover {
+  border-color: #4a6b52;
+  color: #d5e6d8;
+}
+.dpi-badge {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .workspace-canvas {
   display: flex;
   flex-direction: column;
