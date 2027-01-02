@@ -5,11 +5,12 @@ import { MIN_DPI, DEFAULT_DPI, pxToMm } from './types';
 import { Toolbar } from './components/Toolbar';
 import { DrawingWorkspace } from './components/DrawingWorkspace';
 import { jsPDF } from 'jspdf';
+import { requestDrawingPlan, type DrawingPlan } from './engine/aiPlan';
+import { generateFromPlan } from './engine/geometryGenerator';
 
 const defaultMeta = (): ProjectMeta => ({
   version: '0.3.0',
   name: 'Untitled MangaForge Project',
-  // A4 at 300 DPI
   width: 2480,
   height: 3508,
   dpi: 300,
@@ -22,6 +23,10 @@ const defaultMeta = (): ProjectMeta => ({
 export default function App() {
   const [meta, setMeta] = useState<ProjectMeta>(defaultMeta);
   const [brushDataURL, setBrushDataURL] = useState<string | null>(null);
+  const [promptText, setPromptText] = useState('Draw a Japanese anime boy with black hair.');
+  const [planPreview, setPlanPreview] = useState<DrawingPlan | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [generateStatus, setGenerateStatus] = useState<string | null>(null);
   const history = useRef<HistoryEntry[]>([]);
   const future = useRef<HistoryEntry[]>([]);
   const [, bump] = useState(0);
@@ -88,11 +93,7 @@ export default function App() {
 
   const exportJSON = () => {
     const paperJSON = (window as any).__mfExportJSON?.() ?? {};
-    const payload = {
-      ...meta,
-      paperJSON,
-      brushLayerDataURL: (window as any).__mfGetBrush?.() ?? brushDataURL,
-    };
+    const payload = { ...meta, paperJSON, brushLayerDataURL: (window as any).__mfGetBrush?.() ?? brushDataURL };
     download(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), 'mangaforge-project.json');
   };
 
@@ -131,7 +132,6 @@ export default function App() {
     ctx.drawImage(vector, 0, 0);
     if (brush) ctx.drawImage(brush, 0, 0);
     const img = out.toDataURL('image/png');
-    // Physical page size in mm from px @ dpi
     const wMm = (meta.width / meta.dpi) * 25.4;
     const hMm = (meta.height / meta.dpi) * 25.4;
     const pdf = new jsPDF({
@@ -164,6 +164,8 @@ export default function App() {
   const onNew = () => {
     setMeta(defaultMeta());
     setBrushDataURL(null);
+    setPlanPreview(null);
+    setGenerateStatus(null);
     (window as any).__mfClearBrush?.();
     try {
       (window as any).__mfImportJSON?.([['Layer', { name: 'vector', children: [] }]]);
@@ -171,6 +173,24 @@ export default function App() {
     history.current = [];
     future.current = [];
     bump((n) => n + 1);
+  };
+
+  const onGenerateStructure = async () => {
+    setGenerating(true);
+    setGenerateStatus(null);
+    try {
+      const plan = await requestDrawingPlan(promptText, meta.width, meta.height, meta.dpi);
+      setPlanPreview(plan);
+      const result = generateFromPlan(plan, meta.width, meta.height);
+      capture('AI structure generate');
+      setGenerateStatus(
+        `Plan → geometry: ${result.count} editable item(s) · ${result.names.join(', ') || 'none'}`
+      );
+    } catch (err) {
+      setGenerateStatus(err instanceof Error ? err.message : 'Generate failed');
+    } finally {
+      setGenerating(false);
+    }
   };
 
   return (
@@ -216,18 +236,46 @@ export default function App() {
               <li><b>Vector</b> · SVG via Paper.js</li>
               <li><b>Geometry</b> · Paper.js paths, hit-test, simplify</li>
               <li><b>Freehand brush</b> · Canvas 2D overlay</li>
+              <li><b>AI plan</b> · structured parts → editable paths</li>
               <li><b>UI</b> · React + TypeScript</li>
               <li><b>History</b> · Command snapshots</li>
-              <li><b>Storage</b> · JSON + SVG</li>
-              <li><b>Export</b> · SVG, PNG, PDF</li>
+              <li><b>Export</b> · SVG, PNG, PDF @ ≥300 DPI</li>
               <li className="muted"><b>GPU</b> · PixiJS (phase later)</li>
             </ul>
           </div>
           <div className="panel">
             <div className="panel-head"><strong>Tools</strong></div>
             <p className="hint">
-              Pen / Pencil / Shapes use <b>Paper.js</b>. Brush uses Canvas 2D. Anime tools place editable guides. Artboard is user-sized at ≥300 DPI for generate/print.
+              Pen / Pencil / Shapes use Paper.js. Brush uses Canvas 2D. Anime tools place editable guides. Artboard is user-sized at ≥300 DPI.
             </p>
+          </div>
+          <div className="panel">
+            <div className="panel-head"><strong>AI structure</strong></div>
+            <p className="hint">
+              Prompt → structured plan (parts, types, editable) → Paper.js geometry. No finished bitmap.
+            </p>
+            <label className="field">
+              Prompt
+              <textarea
+                className="prompt-area"
+                rows={3}
+                value={promptText}
+                onChange={(e) => setPromptText(e.target.value)}
+                placeholder="Draw a Japanese anime boy with black hair."
+              />
+            </label>
+            <button
+              type="button"
+              className="generate-btn"
+              disabled={generating}
+              onClick={onGenerateStructure}
+            >
+              {generating ? 'Generating plan…' : 'Generate structure'}
+            </button>
+            {generateStatus && <p className="generate-status">{generateStatus}</p>}
+            {planPreview && (
+              <pre className="plan-json">{JSON.stringify(planPreview, null, 2)}</pre>
+            )}
           </div>
         </aside>
 
@@ -246,52 +294,24 @@ export default function App() {
             <div className="panel-head"><strong>Project</strong></div>
             <label className="field">
               Name
-              <input
-                value={meta.name}
-                onChange={(e) => setMeta((m) => ({ ...m, name: e.target.value }))}
-              />
+              <input value={meta.name} onChange={(e) => setMeta((m) => ({ ...m, name: e.target.value }))} />
             </label>
             <div className="dims-grid">
               <label className="field">
                 Width (px)
-                <input
-                  type="number"
-                  min={64}
-                  max={12000}
-                  value={meta.width}
-                  onChange={(e) => {
-                    const width = Math.max(64, Math.min(12000, Number(e.target.value) || 64));
-                    setMeta((m) => ({ ...m, width }));
-                  }}
-                />
+                <input type="number" min={64} max={12000} value={meta.width}
+                  onChange={(e) => setMeta((m) => ({ ...m, width: Math.max(64, Math.min(12000, Number(e.target.value) || 64)) }))} />
               </label>
               <label className="field">
                 Height (px)
-                <input
-                  type="number"
-                  min={64}
-                  max={12000}
-                  value={meta.height}
-                  onChange={(e) => {
-                    const height = Math.max(64, Math.min(12000, Number(e.target.value) || 64));
-                    setMeta((m) => ({ ...m, height }));
-                  }}
-                />
+                <input type="number" min={64} max={12000} value={meta.height}
+                  onChange={(e) => setMeta((m) => ({ ...m, height: Math.max(64, Math.min(12000, Number(e.target.value) || 64)) }))} />
               </label>
             </div>
             <label className="field">
               DPI <span className="field-hint">min {MIN_DPI} for generate / print</span>
-              <input
-                type="number"
-                min={MIN_DPI}
-                max={600}
-                step={1}
-                value={meta.dpi}
-                onChange={(e) => {
-                  const dpi = Math.max(MIN_DPI, Math.min(600, Number(e.target.value) || MIN_DPI));
-                  setMeta((m) => ({ ...m, dpi }));
-                }}
-              />
+              <input type="number" min={MIN_DPI} max={600} step={1} value={meta.dpi}
+                onChange={(e) => setMeta((m) => ({ ...m, dpi: Math.max(MIN_DPI, Math.min(600, Number(e.target.value) || MIN_DPI)) }))} />
             </label>
             <div className="presets">
               <button type="button" className="preset-btn" onClick={() => setMeta((m) => ({ ...m, width: 2480, height: 3508, dpi: 300 }))}>A4 @ 300</button>
@@ -310,7 +330,7 @@ export default function App() {
           <div className="panel">
             <div className="panel-head"><strong>Honest status</strong></div>
             <p className="hint">
-              Hybrid professional anime editor. Custom artboard size and ≥300 DPI for generate/export. PixiJS and AI structured-geometry pipeline are next phases.
+              Structured AI plan uses a local demo planner today. Swap requestDrawingPlan for a real LLM that returns the same JSON. Geometry generator already maps parts → editable Paper.js paths.
             </p>
           </div>
         </aside>
@@ -318,7 +338,7 @@ export default function App() {
 
       <footer>
         <span>MANGAFORGE STUDIO · v0.3 HYBRID VECTOR EDITOR</span>
-        <span>{meta.width}×{meta.height}px @ {meta.dpi} DPI · SVG / PNG / PDF</span>
+        <span>{meta.width}×{meta.height}px @ {meta.dpi} DPI · plan → geometry</span>
       </footer>
     </div>
   );
